@@ -302,7 +302,7 @@ var RECENT_MAX = 10;
 // opened from the My Devices button. In the second case the host window is the
 // opener, not the parent, and everything here is read from it.
 function fdHost() {
-    try { if (window.parent && (window.parent !== window) && window.fdHost().meshserver) return window.parent; } catch (e) { }
+    try { if (window.parent && (window.parent !== window) && window.parent.meshserver) return window.parent; } catch (e) { }
     try { if (window.opener && window.opener.meshserver) return window.opener; } catch (e) { }
     return window.parent || window;
 }
@@ -455,6 +455,9 @@ function fdInit() {
     fdHost().pluginHandler.filedist.onBulkResult = function (msg) { fdOnBulk(msg.event); };
     fdHost().pluginHandler.filedist.onUiConfig = function (msg) { fdOnUiConfig(msg.event); };
     fdLoadOverview();
+    // An idle page does not refresh itself (see fdAutoRefresh), so access is
+    // re-checked on a slow beat: a revoke is shown, and a grant is picked up.
+    if (window.fdAccessTimer == null) { window.fdAccessTimer = setInterval(function () { try { fdLoadOverview(); } catch (e) { } }, 20000); }
     try { fdHost().meshserver.send({ action: 'plugin', plugin: 'filedist', pluginaction: 'getUiConfig' }); } catch (e) { }
 }
 
@@ -917,6 +920,18 @@ function fdState(m) {
 }
 
 function fdOnOverview(ev) {
+    // The server answers "denied" when the permission is missing or has been
+    // taken away. The list is emptied and the page keeps asking slowly (see the
+    // timer below), so a new grant shows up without a reload.
+    if (ev && (ev.denied === true)) {
+        window.fdDenied = true;
+        fdShow('err', ev.error || 'Access denied.');
+        ev = { maps: [] };
+    } else if (window.fdDenied === true) {
+        window.fdDenied = false;
+        var fdm = document.getElementById('fdMsg');
+        if (fdm) { fdm.style.display = 'none'; }
+    }
     fdOverview = (ev && ev.maps) ? ev.maps : [];
     var groups = {};
     fdOverview.forEach(function (m) {

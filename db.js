@@ -13,22 +13,8 @@ module.exports.CreateDB = function(meshserver) {
     var obj = {};
     var NEMongo = require(__dirname + '/nemongo.js');
     module.paths.push(require('path').join(meshserver.parentpath, 'node_modules')); // we need to push the node_modules folder for nedb
-    obj.dbVersion = 1;
     
     obj.initFunctions = function () {
-        obj.updateDBVersion = function(new_version) {
-          return obj.fdFile.updateOne({type: "db_version"}, { $set: {version: new_version} }, {upsert: true});
-        };
-        
-        obj.getDBVersion = function() {
-            return new Promise(function(resolve, reject) {
-                obj.fdFile.find( { type: "db_version" } ).project( { _id: 0, version: 1 } ).toArray(function(err, vers){
-                    if (vers.length == 0) resolve(1);
-                    else resolve(vers[0]['version']);
-                });
-            });
-        };
-
         obj.getFileMapsForNode = function(node) {
             return obj.fdFile.find(
                 { type: 'map', node: node }
@@ -60,11 +46,6 @@ module.exports.CreateDB = function(meshserver) {
                 stateTime: Date.now()
             });
         };
-        obj.getMapsByServerPath = function(serverpath) {
-            return obj.fdFile.find(
-                { type: 'map', serverpath: serverpath }
-            ).toArray();
-        };
         obj.setMapState = function(node, cpath, state, info) {
             // Goes through obj.updateMany, which wraps the fields in $set. Calling
             // the driver directly with a plain object is rejected by MongoDB.
@@ -80,10 +61,6 @@ module.exports.CreateDB = function(meshserver) {
             return obj.fdFile.find(
                 { type: 'map', serverpath: serverpath, node: { $in: nodeScope } }
             ).toArray();
-        };
-        obj.update = function(id, args) {
-            id = formatId(id);
-            return obj.fdFile.updateOne( { _id: id }, { $set: args } );
         };
         obj.updateMany = function(where, args) {
             return obj.fdFile.updateMany( where, { $set: args } );

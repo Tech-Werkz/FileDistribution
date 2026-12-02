@@ -56,7 +56,7 @@ class NEMongo {
         var self = this;
         return new Promise(function(resolve, reject) {
             self.nedb.insert(args, function(err, newDoc) { 
-                if (err) reject(err);
+                if (err) { reject(err); return; } // newDoc is undefined here: carrying on threw inside the callback and could take the server down
                 newDoc.insertedId = newDoc._id;
                 resolve({ insertedId: newDoc._id });
             });

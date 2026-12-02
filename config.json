@@ -1,8 +1,8 @@
 {
   "name": "File Distribution",
   "shortName": "filedist",
-  "version": "1.0.0",
-  "author": "Ryan Blenis; fork from Avtomax88; enhanced by Tech-Werkz",
+  "version": "1.2.0",
+  "author": "Ryan Blenis; fork by Avtomax88; Enhanced by Tech-Werkz",
   "description": "Distribute Files / Sync Files to devices",
   "hasAdminPanel": true,
   "homepage": "https://github.com/Tech-Werkz/FileDistribution",

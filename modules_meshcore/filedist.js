@@ -14,7 +14,7 @@ var debug_flag = false;
 var periodicFileIntegrityTimer = null;
 var fileMaps = {};
 var unzipMap = {};   // clientpath -> true when the archive should be expanded after it lands
-var FD_MOD_VER = '0.13.0'; // reported to the server so a stale agent core is obvious
+var FD_MOD_VER = '0.14.1'; // reported to the server so a stale agent core is obvious
 
 var fs = require('fs');
 var fileBuffer = {};
@@ -50,6 +50,17 @@ function consoleaction(args, rights, sessionid, parent) {
     }
     
     var fnname = args['_'][1];
+
+    // MeshCentral can forward a command from a browser session straight to the
+    // agent without the server plugin ever seeing it (routeToNode), and the agent
+    // console can run plugin commands too. Both arrive with a session id; the
+    // server plugin's own messages never carry one. Whatever changes what this
+    // agent writes or deletes is accepted from the server plugin only, so the
+    // permission checks there cannot be walked around.
+    if ((sessionid != null) && ((fnname == 'setMaps') || (fnname == 'addMap') || (fnname == 'removeMap') || (fnname == 'sendFile'))) {
+        dbg('refused ' + fnname + ' from a user session; only the server plugin may send it');
+        return;
+    }
     mesh = parent;
     
     switch (fnname) {
@@ -192,6 +203,24 @@ function consoleaction(args, rights, sessionid, parent) {
         break;
     }
 }
+// A path reaches a cmd.exe or PowerShell command line only as a last resort:
+// when this agent's own file calls are missing, and to expand an archive. In a
+// double-quoted cmd argument two things matter: the double quote itself (it ends
+// the quoting, and cmd does not treat a backslash before it as an escape) and
+// the percent sign, which cmd expands. Control characters have no place in a
+// path either. A path with any of them is refused for the shell rather than
+// quoted cleverly. The server refuses most of these already; this protects
+// against entries stored before it did.
+function fdShellSafe(p) {
+    p = String(p == null ? '' : p);
+    return (p.length > 0) && !/["%\u0000-\u001f\u007f]/.test(p);
+}
+// PowerShell reads the curly single quotes as quote characters too, so each of
+// them has to be doubled inside a single-quoted string, not only the straight one.
+function fdPsQuote(p) {
+    return String(p).replace(/['\u2018\u2019\u201A\u201B]/g, function (c) { return c + c; });
+}
+
 // The agent's fs module is a reduced one and does not carry unlink on every
 // build, so deletion tries the plain calls first and falls back to the shell.
 // Returns the name of the method that worked, or null.
@@ -202,6 +231,7 @@ function fdDeleteFile(fn) {
     try { win = (require('os').platform() == 'win32'); } catch (e) { try { win = (process.platform == 'win32'); } catch (e2) { } }
     try {
         if (win) {
+            if (!fdShellSafe(fn)) { dbg('not deleting ' + fn + ' through the shell: the path has characters that cannot be quoted safely'); return null; }
             var comspec = null;
             try { comspec = process.env['windir'] + '\\system32\\cmd.exe'; } catch (e) { comspec = 'cmd.exe'; }
             return fdRun(comspec, ['cmd', '/c', 'del /f /q "' + fn + '"'], 'del', fn) ? 'cmd del' : null;
@@ -310,6 +340,7 @@ function fdEnsureDir(fn) {
     var win = false;
     try { win = (require('os').platform() == 'win32'); } catch (e) { try { win = (process.platform == 'win32'); } catch (e2) { } }
     if (win) {
+        if (!fdShellSafe(lv.dir)) { dbg('not creating ' + lv.dir + ' through the shell: the path has characters that cannot be quoted safely'); return false; }
         var comspec = 'cmd.exe';
         try { comspec = process.env['windir'] + '\\system32\\cmd.exe'; } catch (e) { }
         fdRun(comspec, ['cmd', '/c', 'mkdir "' + lv.dir + '"'], 'mkdir', fn);
@@ -372,15 +403,23 @@ function fdUnzip(fn) {
 
     try {
         if (sevenZip != null) {
+            // The archive name is an argument of 7-Zip, so one that starts with a dash
+            // would be read as a switch.
+            if (fn.charAt(0) == '-') { dbg('not expanding ' + fn + ': the name would be read as a 7-Zip switch'); fdReport(fn, false, 'expand refused: unsafe path'); return; }
             // x keeps the folder structure, -y answers prompts, -o takes no space.
             dbg('expanding ' + fn + ' into ' + dest + ' with 7-Zip');
             fdRun(sevenZip, ['7z', 'x', fn, '-o' + dest, '-y'], '7-Zip', fn);
             return;
         }
+        if (!fdShellSafe(fn) || !fdShellSafe(dest)) {
+            dbg('not expanding ' + fn + ' with PowerShell: the path has characters that cannot be quoted safely');
+            fdReport(fn, false, 'expand refused: unsafe path');
+            return;
+        }
         var comspec = 'cmd.exe';
         try { comspec = process.env['windir'] + '\\system32\\cmd.exe'; } catch (e) { }
-        var ps = "Expand-Archive -LiteralPath '" + fn.replace(/'/g, "''") +
-                 "' -DestinationPath '" + dest.replace(/'/g, "''") + "' -Force";
+        var ps = "Expand-Archive -LiteralPath '" + fdPsQuote(fn) +
+                 "' -DestinationPath '" + fdPsQuote(dest) + "' -Force";
         dbg('expanding ' + fn + ' into ' + dest + ' with Expand-Archive');
         fdRun(comspec, ['cmd', '/c', 'powershell -NoProfile -NonInteractive -Command "' + ps.replace(/"/g, '\\"') + '"'], 'Expand-Archive', fn);
     } catch (e) {

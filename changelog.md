@@ -5,10 +5,78 @@ created for personal use.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
-## [Unreleased]
+## [1.2.0]
+
+Security review of the whole plugin. **Update the agent cores afterwards**: the agent module is now 0.14.1.
+
+### Changed (behaviour that is stricter now)
+- **Only users who are named in the plugin permissions dialog get in.** A stored Default of "allowed" or "inherited" (saved earlier from the dialog) no longer lets everybody in: for such a permission the user, or one of the user's groups, must be named as allowed on the device, the device group or globally. Full administrators are still let through by MeshCentral's own check. The startup warning stays, and now says what the plugin does about it. Set Default to Denied in the dialog as well.
+- **`manage` needs `view`, on the server.** Before, only the interface required both; a crafted message with `manage` alone was accepted. Device access answers never report `manage` without `view`.
+- **A user can distribute only files they may read in MeshCentral:** their own My Files folder, or a device group folder on which they hold the "server files" right. Before, any user with `manage` could name another user's private file by its path and have it delivered to a device. Distributions created earlier are not re-checked: review the list of current distributions once.
+- **Client paths are checked more strictly.** Control characters (new lines, NUL) and the characters `" < > | * ?` are refused, as they cannot be part of a Windows path and could end a quoted argument (the `\\?\` long-path prefix is still accepted). The domain part of a server path is limited to letters, digits, `_` and `-`.
+- Messages from a connection that has no signed-in user are accepted only from an authenticated agent, and only `fetchFile` and `removeResult`. Everything else is dropped. Action names are matched as own properties, so names such as `constructor` can no longer slip through.
+- `pluginadmin.ashx?include=1` serves exactly `fdlang.js` from the includes folder; any other name gets 404.
+- The unauthorized page falls back to a plain-text 401 when its view cannot be rendered, instead of an error page.
+
+### Fixed (security)
+- **Command injection on the device (agent module 0.14.1).** Expanding an archive through PowerShell doubled only the straight single quote, but PowerShell also treats the curly single quotes (U+2018, U+2019, U+201A, U+201B) as quotes, so a file name containing one could run commands as the agent. All four are doubled now. Paths with a double quote, a percent sign or a control character are no longer given to cmd.exe at all (delete, create-folder and expand fallbacks report "unsafe path"), and an archive name starting with `-` is not handed to 7-Zip.
+- **Operators in ids.** The id of a distribution to delete came from the browser and went to the database unchecked, so an object such as `{ "$ne": "x" }` was read as a query. Ids must be plain id strings now.
+- Text written by a device (`detail`, `clientpath`, module version) is typed, bounded and stripped of control characters before it is logged or stored; the user name in permission log lines is cleaned too. This stops forged log lines and oversized state texts.
+- The server-side source path and the delivery state are no longer sent to devices; an agent receives only the destination, the size and the unzip flag.
+- A failed insert into the NeDB store threw inside a callback and could stop the whole MeshCentral process; it now rejects normally.
+- Errors thrown while handling a browser message are caught for every action, not only for some.
+
+### Removed
+- Unused code in `db.js`: `getDBVersion`, `updateDBVersion`, `dbVersion`, `getMapsByServerPath`, `update`. (`getDBVersion` also threw on a database error.)
+
+### Fixed
+- The management page's `fdHost()` called itself; it only worked because the error was swallowed.
 
 ### Added
-- **Plugin permissions in the MeshCentral permissions dialog.** The plugin now registers its permissions in the plugin permissions panel (MeshCentral 1.1.58+), and full site administrators always pass every check.
+- `tests/security.test.js`: permission rules (including a stored Default of "allowed" against a copy of MeshCentral 1.3.1's rules), source-file ownership, id and path checks, the message gate, and the agent's handling of paths. Run it with `node tests/security.test.js`.
+
+### Not covered
+- A user with `manage` still writes files as the agent's account and can have archives expanded; that is what the plugin does, see the readme.
+- Distributions outlive the grant of the user who made them.
+
+## [1.1.1]
+
+### Changed
+- **The File Distribution tab on a device is now hidden from users who are not allowed to use it**, instead of showing a "no permission" notice. The tab is registered on the device's Plugins page only after the server has confirmed `view` for that device. That also covers users who have the plugin permission but not the MeshCentral right to manage computers on the device. If File Distribution is the only plugin tab, the device's Plugins page tab disappears as well.
+- On the first look at a device, before the server has answered, the tab stays hidden and appears once access is confirmed. The answer is remembered for the rest of the page session, so the tab is there immediately on later refreshes.
+- A grant or a revoke while the device page is open adds or removes the tab within a few seconds, without reloading. If the open tab is removed, another plugin tab is opened, or the device's General page when there is none.
+- The periodic access re-check now runs while any device page is open, not only while the tab is on the page, since a hidden tab is not on the page.
+
+### Removed
+- The "You do not have permission to use this plugin for this device" notice, the "Checking permissions" notice and the "Check again" link of the device tab.
+
+## [1.1.0]
+
+### Changed: access is now DENIED by default (existing users lose access until granted)
+- **After this update nobody can use the plugin until an administrator grants a permission.** The plugin registers two permissions, `view` and `manage`, with MeshCentral's plugin permission system, and both default to **denied**. Open the plugin permissions dialog in MeshCentral and grant them to users or user groups, globally, per device group or per device (most specific wins: device, then group, then global, then the default).
+- **Existing users must be granted access.** The earlier unreleased build registered both permissions as *allowed*, so everybody could use the plugin; that is no longer the case.
+- `view`: open the File Distribution tab of a device and the management page, and see the distributions. `manage`: add and remove distributions (single device and bulk); it needs `view` as well.
+- A user needs the plugin permission **and** the MeshCentral right to manage computers on the device. Both are checked on the server for every request, per device. Whether full site administrators are allowed is decided by MeshCentral's own permission API (in MeshCentral 1.3.1 full administrators always pass); the plugin no longer assumes it and logs `siteadmin` with every decision.
+- Anything that cannot be confirmed is refused: an error, a missing API or an unexpected answer means denied. If this MeshCentral has no plugin permission API at all, only full administrators can use the plugin.
+- **Check the stored default.** MeshCentral saves each permission's *Default* in the database the first time the permissions dialog is saved, and that saved value wins over the one the plugin registers. If the dialog was saved while the default was *allowed*, users are still allowed without a grant. The plugin logs a warning at startup when it sees this; set Default to Denied for both permissions in the dialog.
+
+### Added
+- The device tab asks the server what the user may do on that device before it loads anything, shows a short notice when access is missing, and asks again on every refresh of the device page and every few seconds, so a grant or a revoke takes effect without reloading the page. Users without `manage` get the list read-only.
+- The management page needs `view`; while it is open it re-checks access every 20 seconds and says so when access is removed.
+- Log lines for every decision (once per user, permission and device per minute for refusals, per five minutes for grants) with user, `siteadmin`, permission, result, what the API returned and which call shape was used, plus one startup line naming the detected permission API.
+- Tests: `tests/server.test.js`, `tests/browser.test.js`, `tests/agent_pages.test.js`.
+
+### Fixed (security)
+- The old permission check allowed everything when MeshCentral had no permission data for the plugin, and always for full administrators. It has been removed.
+- Live map updates were broadcast to every signed-in user, whatever their rights. They now go only to the sessions of users who may view that device.
+- The My Devices button setting is sent as "off" to users without `view`, so the button no longer appears for them.
+- The device group used for a permission is read from the stored device, never from the browser, so a grant on one group cannot be applied to a device in another.
+- A stored client path containing `</script>` could break out of the device page's script block; it is now escaped.
+- The agent module (0.14.0) refuses `setMaps`, `addMap`, `removeMap` and `sendFile` when they arrive with a user session id. MeshCentral can forward a browser command straight to an agent without calling the server plugin (and the agent console can run plugin commands), which bypassed every check above. **Refresh the agent cores after updating.**
+
+### Not covered
+- Nothing the plugin can see covers a user who already has MeshCentral remote-control rights typing agent console commands for other modules; this only closes the plugin's own commands.
+- The device tab's checks run in the browser as well, so they are a convenience; the enforcement is on the server (and, for forwarded commands, in the agent).
 
 ## [0.16.0]
 

@@ -139,6 +139,8 @@
 </body>
 <script type="text/javascript">
 var filemaps = {{{filemaps}}};
+// Decided by the server when the page was rendered; the server checks again on every action.
+var canManage = {{{canManage}}};
 var sPathsToNPaths = {};
 var fTree = [];
 var loc = [];
@@ -200,6 +202,7 @@ function doOnLoad() {
   try { parseFileTree(); } catch (e) { fTree = []; }
   parseNicePaths();
   redrawMaps();
+  document.getElementById('goAdd').style.display = canManage ? '' : 'none';
 }
 function parseNicePaths() {
     sPathsToNPaths = {};
@@ -213,7 +216,7 @@ function redrawMaps() {
         var nice = sPathsToNPaths[m.serverpath] || m.serverpath;
         var tpl = '<td>' + fdEsc(nice) + '</td>' +
                   '<td>' + fdEsc(m.clientpath) + '</td>' +
-                  '<td><span class="delMap" onclick="deleteMap(this);">X</span></td>';
+                  '<td>' + (canManage ? '<span class="delMap" onclick="deleteMap(this);">X</span>' : '') + '</td>';
         var tr = fdMapTbl.insertRow(-1);
         tr.innerHTML = tpl;
         tr.classList.add('fmRow');
@@ -223,6 +226,7 @@ function redrawMaps() {
 }
 
 function goAdd() {
+    if (!canManage) return;
     fdSelectedPath = '';
     if (fTree.length == 0) {
         fdOpen(T('chooseFile'),
@@ -331,6 +335,7 @@ function goAddEx2(spath) {
     fdClose();
 }
 function deleteMap(el) {
+    if (!canManage) return;
     var mid = el.parentNode.parentNode.getAttribute('x-data-id');
     fdOpen(T('removeTitle'),
         '<div style="margin-bottom:10px;">' + T('stopOnThisDevice') + '</div>' +
