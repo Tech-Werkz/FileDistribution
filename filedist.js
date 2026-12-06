@@ -41,6 +41,7 @@ module.exports.filedist = function (parent) {
       'goPageStart',
       'accessData',
       'requestAccess',
+      'elManager',
       'accessGate',
       'showTab',
       'hideTab',
@@ -511,6 +512,16 @@ module.exports.filedist = function (parent) {
         return (a != null) && (a.allowed != null) && (a.allowed[key] === true);
     };
 
+    // True when the server said this user may open the management page (the
+    // bulk page, My Server > Plugins > File Distribution), which needs "view"
+    // at the global level and is not the same as "view" on this device.
+    obj.elManager = function () {
+        var ph = pluginHandler.filedist;
+        if ((typeof currentNode == 'undefined') || (currentNode == null) || (ph._acc == null)) return false;
+        var a = ph._acc[currentNode._id];
+        return (a != null) && (a.manager === true);
+    };
+
     // One request per device and five seconds.
     obj.requestAccess = function () {
         var ph = pluginHandler.filedist;
@@ -521,14 +532,15 @@ module.exports.filedist = function (parent) {
         meshserver.send({ action: 'plugin', plugin: 'filedist', pluginaction: 'checkAccess', nodeid: currentNode._id });
     };
 
-    // Draws the iframe once per device and manage-state; the server decides what
-    // the page inside may do, so a change of the answer reloads it.
+    // Draws the iframe once per device and answer (manage, and whether the
+    // management page may be opened); the server decides what the page inside may
+    // do, so a change of the answer reloads it.
     obj.drawTab = function () {
         var ph = pluginHandler.filedist;
         if (!Q('pluginFileDist')) return;
-        var mg = ph.elCan('manage'), cur = ph._drawn;
-        if ((cur != null) && (cur.nodeid == currentNode._id) && (cur.manage === mg) && Q('pluginIframeFileDist')) return;
-        ph._drawn = { nodeid: currentNode._id, manage: mg };
+        var mg = ph.elCan('manage'), mgr = ph.elManager(), cur = ph._drawn;
+        if ((cur != null) && (cur.nodeid == currentNode._id) && (cur.manage === mg) && (cur.manager === mgr) && Q('pluginIframeFileDist')) return;
+        ph._drawn = { nodeid: currentNode._id, manage: mg, manager: mgr };
         QH('pluginFileDist', '<iframe id="pluginIframeFileDist" allow="fullscreen" style="width: 100%; height: 800px;" scrolling="no" frameBorder=0 src="/pluginadmin.ashx?pin=filedist&user=1&node=' + encodeURIComponent(currentNode._id) + '"></iframe>');
     };
 
@@ -588,7 +600,7 @@ module.exports.filedist = function (parent) {
         var ph = pluginHandler.filedist, m = (message && message.event) ? message.event : message;
         if ((m == null) || (typeof m.nodeid != 'string')) return;
         if (ph._acc == null) { ph._acc = {}; }
-        ph._acc[m.nodeid] = { allowed: m.allowed || {} };
+        ph._acc[m.nodeid] = { allowed: m.allowed || {}, manager: (m.manager === true) };
         if ((typeof currentNode == 'undefined') || (currentNode == null) || (currentNode._id != m.nodeid)) return;
         ph.accessGate();
     };
@@ -791,12 +803,16 @@ module.exports.filedist = function (parent) {
             obj.userCanOnNode(user, nodeid, 'view', function (ok) {
                 if (!ok) { obj.renderUnauthorized(res, 'You do not have permission to use File Distribution for this device.'); return; }
                 obj.userCanOnNode(user, nodeid, 'manage', function (canManage) {
-                    obj.db.getFileMapsForNode(nodeid)
-                    .then(maps => {
-                        // "<" is escaped so a stored path can never close the script block it lands in.
-                        res.render(obj.VIEWS + 'user', { filemaps: JSON.stringify(maps).replace(/</g, '\\u003c'), canManage: (canManage === true) ? 'true' : 'false' });
-                    })
-                    .catch(() => { res.sendStatus(500); });
+                    // The button that opens the management page is drawn only when this
+                    // user holds "view" at the global level, which that page requires.
+                    obj.canUse(user, 'view', {}).then(function (canOpenManager) {
+                        obj.db.getFileMapsForNode(nodeid)
+                        .then(maps => {
+                            // "<" is escaped so a stored path can never close the script block it lands in.
+                            res.render(obj.VIEWS + 'user', { filemaps: JSON.stringify(maps).replace(/</g, '\\u003c'), canManage: (canManage === true) ? 'true' : 'false', canOpenManager: (canOpenManager === true) ? 'true' : 'false' });
+                        })
+                        .catch(() => { res.sendStatus(500); });
+                    });
                 });
             });
             return;
@@ -1334,12 +1350,14 @@ module.exports.filedist = function (parent) {
         var nodeid = command.nodeid, keys = Object.keys(obj.PERMISSIONS), none = {};
         keys.forEach(function (k) { none[k] = false; });
         obj.userCanManageNode(user, nodeid, function (ok, node) {
-            if (!ok || (node == null)) { obj.replyToUser(user, 'accessData', { nodeid: nodeid, allowed: none }); return; }
+            if (!ok || (node == null)) { obj.replyToUser(user, 'accessData', { nodeid: nodeid, allowed: none, manager: false }); return; }
             // command.meshid is ignored on purpose: the group comes from the stored node.
-            Promise.all(keys.map(function (k) { return obj.canUse(user, k, { nodeid: nodeid, meshid: node.meshid }); })).then(function (r) {
+            // The last answer is "view" at the global level, which the management page needs.
+            Promise.all(keys.map(function (k) { return obj.canUse(user, k, { nodeid: nodeid, meshid: node.meshid }); }).concat([obj.canUse(user, 'view', {})])).then(function (r) {
                 var allowed = {}; keys.forEach(function (k, i) { allowed[k] = (r[i] === true); });
-                if (allowed.view !== true) { keys.forEach(function (k) { allowed[k] = false; }); } // same rule the server applies to actions
-                obj.replyToUser(user, 'accessData', { nodeid: nodeid, allowed: allowed });
+                var manager = (r[keys.length] === true);
+                if (allowed.view !== true) { keys.forEach(function (k) { allowed[k] = false; }); manager = false; } // same rule the server applies to actions
+                obj.replyToUser(user, 'accessData', { nodeid: nodeid, allowed: allowed, manager: manager });
             });
         });
     };

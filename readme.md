@@ -88,7 +88,7 @@ silently. Distributing the same file to the same path again does not create a du
 Bulk operations run in batches of 10 nodes so the server is not hung.
 The limit is 1000 devices at a time.
 
-The tab on the device page remains for pointed work on a single machine.
+The tab on the device page remains for pointed work on a single machine. It has an **Open File Distribution page** button that opens the bulk page in a new browser tab with that device already ticked. The button is drawn only for users who hold `view` at the **global** level, which that page requires (`view` on the device or the group alone is not enough); the server decides this when the tab is drawn and checks it again when the page is requested, and the tab follows a grant or a revoke within a few seconds.
 
 ## Interface language
 
@@ -121,7 +121,7 @@ In the server log look for the lines `FileDistribution: permission "view" grante
 
 **What the plugin cannot guarantee.** MeshCentral can forward a command from the browser straight to the agent (`routeToNode`) without calling the plugin's server part, and the agent console lets a user type module commands. For this reason the agent module (0.14.0 and later) refuses `setMaps`, `addMap`, `removeMap` and `sendFile` that arrive with a user session id, and accepts them only from the server part. For this, **update the agent cores** after updating. Other agent console commands typed by a user who has remote control rights on the device are not restricted by the plugin: those are MeshCentral rights, not the plugin's. The checks in the browser tab are a convenience; the server and the agent do the enforcing.
 
-How to check on your own server: after restarting MeshCentral press Ctrl+F5 (the browser caches the plugin's client code, and an old tab does not check rights at all). Then check that the permissions `File Distribution: view` and `File Distribution: manage` appeared in the permissions dialog. The tests in `tests/` run against stubs and do not verify this (`tests/security.test.js` checks the permission rules, the source-file rule and the agent's handling of paths; run it with `node tests/security.test.js`).
+How to check on your own server: after restarting MeshCentral press Ctrl+F5 (the browser caches the plugin's client code, and an old tab does not check rights at all). Then check that the permissions `File Distribution: view` and `File Distribution: manage` appeared in the permissions dialog. The tests in `tests/` run against stubs and do not verify this (`tests/security.test.js` checks the permission rules, the source-file rule and the agent's handling of paths; `tests/ui.test.js` checks that the device tab and the button follow the permissions and needs `npm install jsdom`, otherwise it is skipped; run them with `node tests/security.test.js` and `node tests/ui.test.js`).
 
 ## Known limitations
 
